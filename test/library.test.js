@@ -32,3 +32,9 @@ test('thumbnails: upright, stored, raw from preview, broken file gives null', as
   const c = write(path.join(d, 'b.cr3'), await cr3({ date: '2026:01:01 00:00:00' })); const { readMeta } = await import('../src/engine/meta/index.js'); const r = await sharp(await th.want({ id: 2, v: 1, path: c, kind: 'raw', ext: 'cr3', orient: 8, previews: readMeta(c, fs.statSync(c)).previews })).metadata(); assert.deepEqual([r.width, r.height], [267, 400]);
   assert.equal(await th.want({ id: 3, v: 1, path: write(path.join(d, 'c.jpg'), 'nope'), kind: 'photo', ext: 'jpg' }), null);
 });
+test('a new photo under a deleted photo\'s name starts clean; renames and moves onto such a name work', async (t) => {
+  const { lib, root, id } = await rig(t); const f = path.join(root, 'Beach/IMG_1.jpg'), a = lib.idOf(f); lib.update([a], { rating: 5, addTags: ['old'] }); fs.rmSync(f); await lib.sync(id); assert.equal(lib.facets().missing, 1);
+  write(f, await jpeg({ date: '2026:09:09 10:00:00' }), Date.UTC(2026, 8, 9)); await lib.sync(id); const b = lib.item(lib.idOf(f)); assert.deepEqual([b.rating, b.tags.length], [0, 0]);
+  fs.rmSync(f); await lib.sync(id); const g = path.join(root, 'Beach/IMG_3.jpg'), k = lib.idOf(g); lib.update([k], { rating: 3 }); const r = lib.rename([{ from: g, to: f }]); assert.equal(r.done, 1); assert.equal(lib.item(k).path, f); assert.equal(lib.item(k).rating, 3);
+  const c = path.join(root, 'City/Night/IMG_0.jpg'), h = lib.idOf(c); fs.rmSync(f); await lib.sync(id); fs.renameSync(c, f); await lib.sync(id); assert.equal(lib.item(h).path, f);
+});

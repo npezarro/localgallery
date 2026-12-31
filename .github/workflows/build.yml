@@ -38,7 +38,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p extra results && cd extra
-          for f in "heic/IMG_2927.HEIC" "cr3/Canon%20EOS%20R3.cr3" "mp4/with-gps.mp4" "mov/with-gps.mov"; do curl -sfLO --retry 3 "$SAMPLES/$f" & done; wait; ls -la
+          get() { curl -sfL --retry 3 -o "$2" "$SAMPLES/$1"; }
+          get heic/IMG_2927.HEIC phone.HEIC & get cr3/Canon%20EOS%20R3.cr3 canon.CR3 & get dng/LG%20Nexus%205X.dng no-preview.dng & get mp4/with-gps.mp4 clip.mp4 & get mov/with-gps.mov clip2.mov & wait; ls -la
 
       - name: Portable zip (Windows)
         if: runner.os == 'Windows'

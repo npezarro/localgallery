@@ -17,7 +17,7 @@ export function createEngine({ dataDir, osThumb, emit }) {
   // A run that never got to say how it ended was cut off; it can be resumed.
   db.run("UPDATE imports SET state='paused', message='LocalGallery closed before this import finished.' WHERE state='running'");
 
-  let session = null, scanning = null, syncAbort = new AbortController(), syncing = Promise.resolve();
+  let closing = false, session = null, scanning = null, syncAbort = new AbortController(), syncing = Promise.resolve();
   const srcCache = new Map();
   const asThumb = (r) => ({ id: r.id, v: r.mtime, path: path.join(r.dir, r.name), kind: r.kind, ext: extOf(r.name), orient: r.orient, w: r.w, h: r.h, previews: r.previews ? JSON.parse(r.previews) : null });
   const THUMB_ROW = 'SELECT i.id, i.name, i.kind, i.orient, i.w, i.h, i.previews, i.mtime, f.path dir FROM items i JOIN folders f ON f.id=i.folder';
@@ -35,7 +35,8 @@ export function createEngine({ dataDir, osThumb, emit }) {
   }
   const syncAll = (ids) => { const run = async () => { for (const id of ids ?? lib.roots().map((r) => r.id)) await lib.sync(id, { signal: syncAbort.signal }).catch((e) => emit('sync', { error: e.message, done: true })); fillThumbs(); lib.watch(); }; return (syncing = syncing.then(run, run)); };
   const need = () => { if (!session?.groups && !session) throw new Error('No import is open.'); return session; };
-  const run = (p) => { thumbs.pause(true); p.catch((e) => emit('import', { state: 'paused', message: e.message })).finally(() => { thumbs.pause(false); fillThumbs(); }); };
+  // Photos that were already in the destination folder join the library once the import is through.
+  const run = (p, dest) => { thumbs.pause(true); p.catch((e) => emit('import', { state: 'paused', message: e.message })).finally(() => { if (closing) return; thumbs.pause(false); const root = dest && lib.rootFor(dest); root ? syncAll([root]) : fillThumbs(); }); };
 
   const api = {
     state: () => ({ roots: lib.roots(), facets: lib.facets(), tree: lib.tree(), settings: { dest: db.setting('dest'), folderTpl: db.setting('folderTpl'), fileTpl: db.setting('fileTpl'), group: db.setting('group'), ui: db.setting('ui') }, imports: importer.list(20) }),
@@ -60,7 +61,7 @@ export function createEngine({ dataDir, osThumb, emit }) {
       if (importer.active) throw new Error('Another import is still running.');
       const s = need(), plan = s.plan(o); if (!plan.rows.length) throw new Error('Nothing is selected to import.');
       for (const k of ['dest', 'folderTpl', 'fileTpl']) db.setting(k, o[k]);
-      const id = importer.create(plan, { mode, verify, source: s.sources, options: { folderTpl: o.folderTpl, fileTpl: o.fileTpl } }); session = null; run(importer.run(id)); return id;
+      const id = importer.create(plan, { mode, verify, source: s.sources, options: { folderTpl: o.folderTpl, fileTpl: o.fileTpl } }); session = null; run(importer.run(id), o.dest); return id;
     },
     closeSession: async () => { if (session) { session.cancel(); if (scanning) await scanning.catch(() => {}); session = null; } },
     pauseImport: () => importer.pause(), cancelImport: (id) => importer.cancel(id), resumeImport: (id) => { run(importer.run(id)); }, retryImport: (id) => { run(importer.retry(id)); },
@@ -89,7 +90,7 @@ export function createEngine({ dataDir, osThumb, emit }) {
   };
   fillThumbs();
   if (lib.roots().length) syncAll();
-  return { api, db, lib, importer, thumbs, async close() { syncAbort.abort(); await api.closeSession(); await importer.pause(); await thumbs.close(); for (const r of lib.roots()) lib.unwatch(r.path); db.close(); } };
+  return { api, db, lib, importer, thumbs, async close() { closing = true; syncAbort.abort(); await api.closeSession(); await importer.pause(); await thumbs.close(); for (const r of lib.roots()) lib.unwatch(r.path); db.close(); } };
 }
 
 // ---- running inside Electron's utility process ----

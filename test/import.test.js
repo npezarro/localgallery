@@ -59,6 +59,10 @@ test('move: same disk, verified, sources gone, nothing lost', async (t) => {
   const r = rig(t), want = new Set(); for (let i = 0; i < 12; i++) want.add(sha(write(path.join(r.card, `m${i}.jpg`), await jpeg({ date: `2026:12:30 10:00:${String(i).padStart(2, '0')}` }))));
   const { res } = await go(r, await scan(r), {}, 'move'); assert.equal(res.done, 12); assert.equal(ls(r.card).length, 0); assert.deepEqual(new Set(ls(r.dest).map((f) => sha(path.join(r.dest, f)))), want);
 });
+test('moving photos that are already in the library keeps their ratings and tags', async (t) => {
+  const r = rig(t), f = path.join(r.dest, 'mess/a.jpg'); write(f, await jpeg({ date: '2026:12:30 10:00:00' })); write(path.join(r.dest, 'mess/a.CR3'), await cr3({ date: '2026:12:30 10:00:00' })); const root = r.lib.addRoot(r.dest); await r.lib.sync(root); const a = r.lib.idOf(f); r.lib.update([a], { rating: 4, addTags: ['keep'] });
+  const s = await scan(r, path.join(r.dest, 'mess'), { showKnown: true }); const { res } = await go(r, s, {}, 'move'); assert.equal(res.done, 2); const it = r.lib.item(a); assert.equal(it.path, path.join(r.dest, '2026-12-30/2026-12-30 001.JPG'.replace('JPG', 'jpg'))); assert.deepEqual([it.rating, it.tags[0].name, it.with.length], [4, 'keep', 1]); await r.lib.sync(root); assert.deepEqual([r.lib.view({}).n, r.lib.facets().missing], [1, 0]);
+});
 test('pulling the card pauses, plugging it back resumes', async (t) => {
   const r = rig(t); for (let i = 0; i < 60; i++) write(path.join(r.card, `p${i}.jpg`), await jpeg({ date: '2026:12:30 10:00:00', pad: 50000 }));
   const s = await scan(r), id = r.imp.create(s.plan({ dest: r.dest, ...TPL }), { source: s.sources }); fs.renameSync(r.card, `${r.card}-out`);

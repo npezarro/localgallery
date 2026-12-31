@@ -105,7 +105,9 @@ export class Importer {
           const r = d.result;
           let item = null;
           if (row.meta) {
-            item = this.library.insertImported({ dest: r.dest, size: r.size, mtime: r.mtime, quick: r.quick, sha: r.sha, meta: JSON.parse(row.meta), tags: row.tags ? JSON.parse(row.tags) : [], lead: row.lead ? settled.get(row.lead) ?? null : null, importId: id });
+            const x = { dest: r.dest, size: r.size, mtime: r.mtime, quick: r.quick, sha: r.sha, meta: JSON.parse(row.meta), tags: row.tags ? JSON.parse(row.tags) : [], lead: row.lead ? settled.get(row.lead) ?? null : null, importId: id };
+            const was = r.removed ? this.library.idOf(row.src) : null;
+            item = was ? this.library.relocate(was, x) : this.library.insertImported(x);
             added.push(item);
             db.run('INSERT OR IGNORE INTO seen VALUES(?,?,?)', r.size, r.quick, id);
           }

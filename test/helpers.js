@@ -1,7 +1,8 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 export const sharp = createRequire(import.meta.url)('sharp');
-export const tmp = (t) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lg-'))); t?.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const dirs = []; process.on('exit', () => { for (const d of dirs) try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); } catch {} }); // at exit: Windows can't delete open files
+export const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lg-'))); dirs.push(d); return d; };
 export const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 
 /** A minimal little-endian EXIF block. */

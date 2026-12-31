@@ -62,6 +62,7 @@ export class Library {
   #upsert(folder, f, m, extra = {}) {
     const taken = m.taken ?? 0;
     const vals = [m.kind, f.size, f.mtime, taken, m.takenSrc ?? m.src ?? null, dayOf(taken), m.width ?? m.w ?? null, m.height ?? m.h ?? null, m.orientation ?? m.orient ?? null, m.duration ?? m.dur ?? null, m.camera ?? null, m.lens ?? null, m.iso ?? null, m.fnum ?? null, m.exposure ?? null, m.focal ?? null, m.lat ?? null, m.lon ?? null, m.previews ? JSON.stringify(m.previews) : null, extra.quick ?? null, extra.sha ?? null, m.damaged ? 1 : 0, f.cloud ? 1 : 0];
+    this.#vacate(folder, f.name, f);
     const old = this.db.get('SELECT id FROM items WHERE folder=? AND name=?', folder, f.name);
     let id;
     if (old) {
@@ -72,6 +73,19 @@ export class Library {
       for (const t of [...(m.tags || []), ...(extra.tags || [])]) this.#tag(id, t);
     }
     return id;
+  }
+  /** A deleted photo's record may still hold this name. Unless it is the same file back again, let it go.
+   *  The time must match exactly: frames of an uncompressed raw burst share a size and are a fraction of a second apart. */
+  #vacate(folder, name, same) {
+    const r = this.db.get('SELECT id, size, mtime FROM items WHERE folder=? AND name=? AND missing=1', folder, name);
+    if (!r || (same && r.size === same.size && r.mtime === same.mtime)) return;
+    this.db.run('DELETE FROM item_tags WHERE item=?', r.id); this.db.run('DELETE FROM items WHERE id=?', r.id);
+  }
+  /** An import moved a file that was in the library already: same photo, new place. */
+  relocate(id, { dest, quick, sha, tags = [], lead, importId }) {
+    const dir = path.dirname(dest), folder = this.#folder(dir, this.rootFor(dir) ?? this.addRoot(dir)), name = path.basename(dest); this.#vacate(folder, name);
+    this.db.run('UPDATE items SET folder=?, name=?, quick=?, sha=coalesce(?,sha), lead=?, import=?, missing=0 WHERE id=?', folder, name, quick ?? null, sha ?? null, lead ?? null, importId, id);
+    for (const t of tags) this.#tag(id, t); return id;
   }
   insertImported({ dest, size, mtime, quick, sha, meta, tags, lead, importId }) {
     const dir = path.dirname(dest);
@@ -92,7 +106,7 @@ export class Library {
       for (const x of list) {
         if (x.kind === 'side') continue;
         const p = path.join(dir, x.name), old = before.get(p); here.add(p); stats.found++;
-        if (!old || old.size !== x.size || Math.abs(old.mtime - x.mtime) > 2000 || (old.cloud && !x.cloud)) fresh.push({ ...x, dir, path: p, old });
+        if (!old || old.size !== x.size || Math.abs(old.mtime - x.mtime) > (old.missing ? 0 : 2000) || (old.cloud && !x.cloud)) fresh.push({ ...x, dir, path: p, old });
         else if (old.missing) db.run('UPDATE items SET missing=0 WHERE id=?', old.id);
       }
       if (stats.found % 500 < list.length) this.emit('sync', { root: root.path, ...stats });
@@ -103,7 +117,7 @@ export class Library {
     if (!here.size && gone.length > 20) { db.run('UPDATE roots SET online=0 WHERE id=?', rootId); this.emit('library', { offline: root.path }); return { offline: true }; }
     // Moved or renamed outside the app: same size, time and type. Keep its rating and tags.
     const lost = new Map(); for (const [p, r] of gone) { const k = `${r.size}:${r.mtime}:${extOf(p)}`; const l = lost.get(k); l ? l.push(r) : lost.set(k, [r]); }
-    for (const f of fresh) { if (f.old) continue; const l = lost.get(`${f.size}:${f.mtime}:${extOf(f.name)}`); if (l?.length === 1) { f.moved = l.pop(); } }
+    for (const f of fresh) { if (f.old && !f.old.missing) continue; const l = lost.get(`${f.size}:${f.mtime}:${extOf(f.name)}`); if (l?.length === 1) { f.moved = l.pop(); } }
     const pool = new Pool(META, this.workers), folders = new Set();
     try {
       const jobs = [];
@@ -114,7 +128,7 @@ export class Library {
           const by = new Map(known.map((f, k) => [f, ms[k]])), ids = [];
           db.tx(() => { for (const f of b) {
             const folder = this.#folder(f.dir, rootId); folders.add(folder);
-            if (f.moved) { db.run('UPDATE items SET folder=?, name=?, missing=0 WHERE id=?', folder, f.name, f.moved.id); f.moved.kept = true; stats.updated++; continue; }
+            if (f.moved) { this.#vacate(folder, f.name); db.run('UPDATE items SET folder=?, name=?, missing=0 WHERE id=?', folder, f.name, f.moved.id); f.moved.kept = true; stats.updated++; continue; }
             const m = f.cloud ? guessMeta(f.name, { mtimeMs: f.mtime }) : by.get(f); if (m.error) { errors.push({ path: f.path, error: m.error }); continue; }
             ids.push(this.#upsert(folder, f, m)); f.old ? stats.updated++ : stats.added++;
           } });
@@ -302,7 +316,7 @@ export class Library {
         const ids = temp.map((m) => this.db.get('SELECT i.id FROM items i JOIN folders f ON f.id=i.folder WHERE f.path=? AND i.name=?', path.dirname(m.from), path.basename(m.from))?.id);
         ids.forEach((id, i) => { if (id) this.db.run('UPDATE items SET name=? WHERE id=?', `\u0001${i}-${batch}`, id); });
         this.db.run('DELETE FROM renames WHERE batch=? AND undone=2', batch);
-        temp.forEach((m, i) => { if (ids[i]) this.db.run('UPDATE items SET name=? WHERE id=?', path.basename(m.at), ids[i]); if (m.at !== m.from) this.db.run('INSERT INTO renames(batch,at,src,dest) VALUES(?,?,?,?)', batch, Date.now(), m.from, m.at); });
+        temp.forEach((m, i) => { if (ids[i]) { const { folder } = this.db.get('SELECT folder FROM items WHERE id=?', ids[i]); this.#vacate(folder, path.basename(m.at)); this.db.run('UPDATE items SET name=? WHERE id=?', path.basename(m.at), ids[i]); } if (m.at !== m.from) this.db.run('INSERT INTO renames(batch,at,src,dest) VALUES(?,?,?,?)', batch, Date.now(), m.from, m.at); });
       });
     } finally { setTimeout(() => { this.hold = false; }, 4000).unref?.(); }
     this.emit('library', { reload: true });

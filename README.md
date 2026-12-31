@@ -27,6 +27,8 @@ The downloads aren't signed with a paid certificate, so the first start needs on
 2. Photos appear in groups, one per day. Type a name on each: `Kyoto`.
 3. Press Import. You get `2026-10-26 Kyoto/2026-10-26 Kyoto 001.JPG`, `002`, `003` and so on, in the order they were taken.
 
+The folder you import into becomes part of the library, together with any photos already in it.
+
 You can also group by a gap in time, by the folder the photos came from (which then supplies the name), or put
 everything together. Join two days, split one, leave photos out, add tags, or choose other patterns for folders and files.
 

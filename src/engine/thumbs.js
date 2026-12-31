@@ -5,7 +5,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { Pool } from './pool.js';
+
+const run = promisify(execFile);
 
 const require = createRequire(import.meta.url);
 export const EDGE = 400;
@@ -69,12 +73,15 @@ export class Thumbs {
 
   /** JPEG bytes for one picture, or null when this computer can't decode it. */
   async make(it, edge = EDGE) {
-    const ext = it.ext;
+    const ext = it.ext, large = edge > 1000;
     if (it.kind === 'raw') {
+      // A stored preview of a few hundred pixels is fine for the grid but not for a full window.
+      if (large && !it.previews?.some((p) => Math.max(p.w, p.h) >= 1400)) { const r = await this.sips(it, edge); if (r) return r; }
       for (const p of pickPreviews(it.previews, edge)) { const r = await this.#scale(await this.trim(readSlice(it.path, p.off, p.len), it, p), it.orient, edge).catch(() => null); if (r) return r; }
       return this.osThumb ? this.osThumb(it.path, edge) : null;
     }
     if (it.kind === 'video') return this.osThumb ? this.osThumb(it.path, edge) : null;
+    if (HEIC.has(ext) && large) return (await this.sips(it, edge)) || this.heic(it.path, edge); // system thumbnails stop at a few hundred pixels
     if (HEIC.has(ext)) { const r = this.osThumb && await this.osThumb(it.path, edge).catch(() => null); return r || this.heic(it.path, edge); }
     try { return await this.#scale(it.path, null, edge); }
     catch (e) { const r = this.osThumb && await this.osThumb(it.path, edge).catch(() => null); if (r) return r; throw e; }
@@ -92,6 +99,13 @@ export class Thumbs {
     if (orient === null) s = s.rotate();
     else { const o = ORIENT[orient]; if (o?.rotate) s = s.rotate(o.rotate); if (o?.flip) s = s.flip(); if (o?.flop) s = s.flop(); }
     return s.resize(edge, edge, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).toColourspace('srgb').jpeg({ quality: edge > 1000 ? 88 : 78 }).toBuffer();
+  }
+  /** macOS can decode HEIC and most raw formats at full size by itself. */
+  async sips(it, edge) {
+    if (process.platform !== 'darwin') return null;
+    const out = path.join(os.tmpdir(), `lg-${process.pid}-${it.id}.jpg`), longest = Math.max(it.w || 0, it.h || 0);
+    try { await run('/usr/bin/sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '88', ...(longest && longest <= edge ? [] : ['-Z', String(edge)]), it.path, '--out', out], { timeout: 20000 }); return await fs.promises.readFile(out); }
+    catch { return null; } finally { fs.promises.unlink(out).catch(() => {}); }
   }
   async heic(file, edge) {
     this.heicPool ??= new Pool(new URL('./heic-worker.js', import.meta.url), 1);

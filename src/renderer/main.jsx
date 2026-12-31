@@ -16,7 +16,7 @@ function App() {
   useEffect(() => { load().catch(oops); desk.info().then(setInfo); desk.cards().then(setCards); desk.on('cards', setCards); }, []);
   const facts = useCallback(() => call('facets').then((f) => setSt((s) => s && { ...s, ...f })).catch(() => {}), []);
   const query = useMemo(() => ({ ...place.q, search: q, sort: ui.by === 'folder' ? 'folder' : ui.sort }), [place, q, ui.sort, ui.by]);
-  const seq = useRef(0), refresh = useCallback(async () => { const n = ++seq.current, v = await call('view', query); if (n === seq.current) setView(v); }, [query]);
+  const seq = useRef(0), refresh = useCallback(async () => { const n = ++seq.current, v = await call('view', query); if (n === seq.current) { setView(v); if (!v.n) setOpen(null); } }, [query]);
   useEffect(() => { refresh().catch(oops); setSel(new Set()); setCursor(null); setJump((j) => j + 1); }, [refresh]);
   useEffect(() => { const t = setTimeout(() => setQ(search), 180); return () => clearTimeout(t); }, [search]);
   // While thousands of photos stream in, redraw at most about once a second.

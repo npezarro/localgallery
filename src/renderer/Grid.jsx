@@ -43,7 +43,7 @@ export default function Grid({ view, by, target, sel, setSel, cursor, setCursor,
       for (let i = l.from[b]; i < l.to[b]; i++) { const id = view.id[i], w = Math.min(view.ar[i] * l.height[b], width); if (!briefs.has(id)) need.push(id); tiles.push(<Tile key={id} index={i} id={id} v={view.v[i]} x={x} y={l.top[b]} w={w} h={l.height[b]} sel={sel.has(id)} cur={cursor === i && active} show={!fast} rating={view.rating[i]} flag={view.flag[i]} kind={view.kind[i]} brief={briefs.get(id)} />); x += w + GAP; }
     }
   }
-  useEffect(() => { if (fast || !need.length) return; let on = true; call('brief', need).then((r) => { if (briefs.size > 20000) briefs.clear(); for (const b of r) briefs.set(b.id, b); if (on) bump((n) => n + 1); }).catch(() => {}); return () => { on = false; }; });
+  useEffect(() => { if (fast || !need.length) return; let on = true; call('brief', need).then((r) => { if (briefs.size > 20000) briefs.clear(); for (const i of need) briefs.set(i, { id: i }); for (const b of r) briefs.set(b.id, b); if (on) bump((n) => n + 1); }).catch(() => {}); return () => { on = false; }; });
 
   const show = (i) => { const b = blockOf(l, i), el = box.current; if (l.top[b] < el.scrollTop + 10) el.scrollTop = l.top[b] - (l.head[b - 1] ? HEAD : 0) - 10; else if (l.top[b] + l.height[b] > el.scrollTop + h) el.scrollTop = l.top[b] + l.height[b] - h + 16; };
   const range = (a, b) => { const s = new Set(); for (let i = Math.min(a, b); i <= Math.max(a, b); i++) s.add(view.id[i]); return s; };
