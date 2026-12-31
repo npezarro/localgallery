@@ -36,7 +36,7 @@ function startEngine() {
       if (m.ready) ok();
       else if (m.osThumb) {
         let data = null;
-        try { const im = await nativeImage.createThumbnailFromPath(m.file, { width: m.edge, height: m.edge }); if (!im.isEmpty()) data = im.toJPEG(m.edge > 1000 ? 88 : 78); } catch {}
+        try { const im = await Promise.race([nativeImage.createThumbnailFromPath(m.file, { width: m.edge, height: m.edge }), new Promise((_, no) => setTimeout(no, 15000, new Error('too slow')))]); if (!im.isEmpty()) data = im.toJPEG(m.edge > 1000 ? 88 : 78); } catch {}
         engine.postMessage({ osThumbDone: m.osThumb, data });
       } else if (m.event) onEngineEvent(m.event, m.data);
       else if (m.id) { const c = calls.get(m.id); calls.delete(m.id); m.error ? c?.no(Object.assign(new Error(m.error.message), m.error)) : c?.ok(m.result); }

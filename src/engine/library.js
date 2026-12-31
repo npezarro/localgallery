@@ -117,9 +117,10 @@ export class Library {
     if (!here.size && gone.length > 20) { db.run('UPDATE roots SET online=0 WHERE id=?', rootId); this.emit('library', { offline: root.path }); return { offline: true }; }
     // Moved or renamed outside the app: same size, time and type. Keep its rating and tags.
     const lost = new Map(); for (const [p, r] of gone) { const k = `${r.size}:${r.mtime}:${extOf(p)}`; const l = lost.get(k); l ? l.push(r) : lost.set(k, [r]); }
-    for (const f of fresh) { if (f.old && !f.old.missing) continue; const l = lost.get(`${f.size}:${f.mtime}:${extOf(f.name)}`); if (l?.length === 1) { f.moved = l.pop(); } }
+    const arrived = new Map(); for (const f of fresh) { if (f.old && !f.old.missing) continue; const k = `${f.size}:${f.mtime}:${extOf(f.name)}`; if (lost.has(k)) { const l = arrived.get(k); l ? l.push(f) : arrived.set(k, [f]); } }
     const pool = new Pool(META, this.workers), folders = new Set();
     try {
+      for (const [k, list] of arrived) await this.#pairMoved(lost.get(k), list, pool);
       const jobs = [];
       for (let i = 0; i < fresh.length; i += 64) {
         const b = fresh.slice(i, i + 64), known = b.filter((f) => !f.moved && !f.cloud);
@@ -143,6 +144,27 @@ export class Library {
     this.emit('sync', { root: root.path, ...stats, done: true });
     if (stats.added || stats.updated || stats.missing) this.emit('library', { reload: true });
     return { ...stats, errors };
+  }
+  /** Decide which vanished photo each new file is. Cards store times in steps of up to two seconds and the frames of an
+   *  uncompressed raw burst share one size, so several can look alike: then the name decides, then the fingerprint an
+   *  import stored, then the moment it was taken. Whatever is still unclear is not guessed. */
+  async #pairMoved(from, list, pool) {
+    if (from.length === 1 && list.length === 1) { list[0].moved = from[0]; return; }
+    const pair = (keyOld, keyNew) => {
+      const count = (rows, key) => { const m = new Map(); for (const r of rows) { const k = key(r); if (k) m.set(k, m.has(k) ? null : r); } return m; };
+      const a = count(from.filter((r) => !r.paired), keyOld), b = count(list.filter((f) => !f.moved), keyNew);
+      for (const [k, f] of b) { const r = a.get(k); if (f && r) { f.moved = r; r.paired = true; } }
+    };
+    pair((r) => r.name, (f) => f.name);
+    const open = list.filter((f) => !f.moved && !f.cloud); if (!open.length || from.every((r) => r.paired)) return;
+    const more = new Map(from.filter((r) => !r.paired).map((r) => [r, this.db.get('SELECT quick, taken, taken_src src FROM items WHERE id=?', r.id)]));
+    const files = open.map((f) => ({ path: f.path, size: f.size, mtime: f.mtime })), got = new Map();
+    const [quick, meta] = await Promise.all(['quick', 'meta'].map((op) => pool.run({ op, files })));
+    open.forEach((f, i) => got.set(f, { quick: typeof quick[i] === 'string' ? quick[i] : null, taken: meta[i].taken, src: meta[i].takenSrc ?? meta[i].src }));
+    pair((r) => more.get(r)?.quick, (f) => got.get(f)?.quick);
+    // Only a time the camera wrote says anything here; a time taken from the file itself is the same for all of them.
+    const when = (x) => x?.taken && x.src !== 'file' && x.src !== 'name' ? x.taken : null;
+    pair((r) => { const x = more.get(r); return x?.quick ? null : when(x); }, (f) => when(got.get(f)));
   }
   restack(folders) {
     const { db } = this;

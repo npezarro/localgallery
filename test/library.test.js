@@ -1,6 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import path from 'node:path'; import fs from 'node:fs';
 import { openDb } from '../src/engine/db.js'; import { Library } from '../src/engine/library.js'; import { Thumbs } from '../src/engine/thumbs.js';
-import { tmp, jpeg, cr3, write, ls, sha, sharp } from './helpers.js';
+import { quickHash } from '../src/engine/fingerprint.js'; import { tmp, jpeg, cr3, write, ls, sha, sharp } from './helpers.js';
 async function rig(t, n = 4) { const d = tmp(t), db = openDb(path.join(d, 'l.db')), lib = new Library(db), root = path.join(d, 'Pics'); t.after(() => db.close()); for (let i = 0; i < n; i++) write(path.join(root, i % 2 ? 'Beach' : 'City/Night', `IMG_${i}.jpg`), await jpeg({ date: `2026:0${1 + i}:01 10:00:00` })); const id = lib.addRoot(root); await lib.sync(id); return { d, db, lib, root, id }; }
 test('sync finds, updates, hides and restores; moves keep ratings', async (t) => {
   const { lib, root, id } = await rig(t); assert.equal(lib.view({}).n, 4); const f = path.join(root, 'Beach/IMG_1.jpg'), it = lib.idOf(f); lib.update([it], { rating: 5, addTags: ['sea'] });
@@ -37,4 +37,16 @@ test('a new photo under a deleted photo\'s name starts clean; renames and moves 
   write(f, await jpeg({ date: '2026:09:09 10:00:00' }), Date.UTC(2026, 8, 9)); await lib.sync(id); const b = lib.item(lib.idOf(f)); assert.deepEqual([b.rating, b.tags.length], [0, 0]);
   fs.rmSync(f); await lib.sync(id); const g = path.join(root, 'Beach/IMG_3.jpg'), k = lib.idOf(g); lib.update([k], { rating: 3 }); const r = lib.rename([{ from: g, to: f }]); assert.equal(r.done, 1); assert.equal(lib.item(k).path, f); assert.equal(lib.item(k).rating, 3);
   const c = path.join(root, 'City/Night/IMG_0.jpg'), h = lib.idOf(c); fs.rmSync(f); await lib.sync(id); fs.renameSync(c, f); await lib.sync(id); assert.equal(lib.item(h).path, f);
+});
+test('photos of one size and one time, moved outside the app: name, fingerprint, then moment taken decide; never a guess', async (t) => {
+  const { db, lib, root, id } = await rig(t, 0), T = Date.UTC(2026, 5, 1), at = (...p) => path.join(root, ...p), D = '2026:06:01 10:00:00';
+  const add = async (n, o) => write(at('burst', n), await jpeg({ date: D, ...o }), T), mv = (a, b) => { fs.mkdirSync(path.dirname(at(b)), { recursive: true }); fs.renameSync(at('burst', a), at(b)); };
+  for (let i = 0; i < 3; i++) { await add(`N${i}.jpg`, { sub: '10' }); await add(`Q${i}.jpg`, { sub: '20' }); await add(`S${i}.jpg`, { sub: `3${i}` }); await add(`X${i}.jpg`, { sub: '40' }); }
+  assert.equal(new Set(fs.readdirSync(at('burst')).map((n) => { const s = fs.statSync(at('burst', n)); return `${s.size}:${s.mtimeMs}`; })).size, 1); // all alike from outside
+  await lib.sync(id); const ids = {}; for (const n of fs.readdirSync(at('burst'))) { const k = n.slice(0, 2); ids[k] = lib.idOf(at('burst', n)); lib.update([ids[k]], { rating: 1 + +k[1] }); }
+  for (let i = 0; i < 3; i++) db.run('UPDATE items SET quick=? WHERE id=?', quickHash(at('burst', `Q${i}.jpg`)), ids[`Q${i}`]); // as an import leaves it
+  for (let i = 0; i < 3; i++) { mv(`N${i}.jpg`, `new/N${i}.jpg`); mv(`Q${i}.jpg`, `new/q-${2 - i}.jpg`); mv(`S${i}.jpg`, `new/s-${2 - i}.jpg`); mv(`X${i}.jpg`, `new/x-${2 - i}.jpg`); }
+  await lib.sync(id);
+  for (let i = 0; i < 3; i++) { assert.equal(lib.item(ids[`N${i}`]).path, at(`new/N${i}.jpg`)); assert.equal(lib.item(ids[`Q${i}`]).path, at(`new/q-${2 - i}.jpg`)); assert.equal(lib.item(ids[`S${i}`]).path, at(`new/s-${2 - i}.jpg`)); assert.equal(lib.item(lib.idOf(at(`new/x-${i}.jpg`))).rating, 0); }
+  assert.deepEqual([lib.view({}).n, lib.facets().missing], [12, 3]); // the three that nothing tells apart are new photos, and the old records wait
 });

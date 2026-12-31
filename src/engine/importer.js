@@ -125,13 +125,17 @@ export class Importer {
     };
     const timer = setInterval(() => { flush(); report(); }, 250);
 
-    // Find out how many copies at once this pair of disks likes: step up while it clearly helps.
-    let rung = 0, best = 0, mark = { t: Date.now(), work: 0 };
+    // Find out how many copies at once this pair of disks likes: try each step for two seconds, then keep
+    // the lowest one that is within 10% of the best. Fewer is kinder to cards and spinning disks.
+    let rung = 0, mark = null; const rungs = LADDER.filter((n) => n <= maxW), speeds = [];
+    const work = () => copied + files * 200e3;
     const tune = this.fixed ? null : setInterval(() => {
-      const work = copied + files * 200e3, now = Date.now(), speed = (work - mark.work) / (now - mark.t); mark = { t: now, work };
-      if (speed > best * 1.12 && LADDER[rung + 1] && LADDER[rung + 1] <= maxW) { best = speed; pool.resize(LADDER[++rung]); }
-      else { if (speed < best && rung > 0) pool.resize(LADDER[--rung]); clearInterval(tune); }
-    }, 3000);
+      const now = Date.now(); if (!mark) { mark = { t: now, w: work() }; return; } // the first half second of a step is still the old one
+      if (now - mark.t < 1900) return;
+      speeds.push((work() - mark.w) / (now - mark.t)); mark = null;
+      if (++rung < rungs.length) return pool.resize(rungs[rung]);
+      const best = Math.max(...speeds); pool.resize(rungs[speeds.findIndex((v) => v >= best * 0.9)]); clearInterval(tune);
+    }, 500);
 
     const one = async (row) => {
       live++; let partial = 0;

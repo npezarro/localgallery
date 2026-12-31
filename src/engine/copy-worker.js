@@ -79,7 +79,7 @@ function run(job, progress) {
           const c = buf.subarray(0, n); h.update(c);
           for (let w = 0; w < n;) w += fs.writeSync(b, c, w, n - w);
           total += n;
-          if (total - told >= 32 << 20) { progress(total - told); told = total; }
+          if (total - told >= 8 << 20) { progress(total - told); told = total; }
         }
         if (total !== st.size) throw err('ECHANGED', `the original changed while it was being copied (${total} of ${st.size} bytes)`);
         fs.fsyncSync(b);
