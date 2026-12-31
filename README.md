@@ -56,10 +56,10 @@ Measured on a small 2-core ARM server without a graphics card; most computers ar
 | | |
 |---|---|
 | Read dates and pair up 20,000 files | 4 s |
-| Open a library of 200,000 photos | under 2 s from starting the app |
+| Open a library of 200,000 photos | about 2 s from starting the app |
 | Jump anywhere in it | photos on screen in about 0.2 s |
-| Scroll through it | 60 frames a second |
-| Search it | 0.2 s |
+| Scroll through it | 45 to 60 frames a second |
+| Search it | under 1 s |
 
 Copying is as fast as your card and disk allow; the app tries a few speeds at the start and keeps the one that suits them.
 
