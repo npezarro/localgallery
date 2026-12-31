@@ -1,7 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import path from 'node:path'; import fs from 'node:fs';
 import { openDb } from '../src/engine/db.js'; import { Library } from '../src/engine/library.js'; import { Thumbs } from '../src/engine/thumbs.js';
 import { quickHash } from '../src/engine/fingerprint.js'; import { tmp, jpeg, cr3, write, ls, sha, sharp } from './helpers.js';
-async function rig(t, n = 4) { const d = tmp(t), db = openDb(path.join(d, 'l.db')), lib = new Library(db), root = path.join(d, 'Pics'); t.after(() => db.close()); for (let i = 0; i < n; i++) write(path.join(root, i % 2 ? 'Beach' : 'City/Night', `IMG_${i}.jpg`), await jpeg({ date: `2026:0${1 + i}:01 10:00:00` })); const id = lib.addRoot(root); await lib.sync(id); return { d, db, lib, root, id }; }
+async function rig(t, n = 4) { const d = tmp(t), db = openDb(path.join(d, 'l.db')), lib = new Library(db), root = path.join(d, 'Pics'); t.after(() => db.close()); for (let i = 0; i < n; i++) write(path.join(root, i % 2 ? 'Beach' : 'City/Night', `IMG_${i}.jpg`), await jpeg({ date: `2026:0${1 + i}:01 10:00:00` }), Date.UTC(2026, i, 1)); const id = lib.addRoot(root); await lib.sync(id); return { d, db, lib, root, id }; }
 test('sync finds, updates, hides and restores; moves keep ratings', async (t) => {
   const { lib, root, id } = await rig(t); assert.equal(lib.view({}).n, 4); const f = path.join(root, 'Beach/IMG_1.jpg'), it = lib.idOf(f); lib.update([it], { rating: 5, addTags: ['sea'] });
   fs.renameSync(f, path.join(root, 'moved.jpg')); fs.rmSync(path.join(root, 'Beach/IMG_3.jpg')); await lib.sync(id);

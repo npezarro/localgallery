@@ -14,7 +14,7 @@ name you give each day, and browses the result. Modelled on Windows Photo Galler
   - `meta/`: dates, sizes and embedded previews from file headers (JPEG, HEIC, CR3, TIFF-shaped raws, MP4/MOV). No external tools.
   - `session.js` an import being prepared (scan, pair, find known photos, group, plan every name); `importer.js` runs it; `copy-worker.js` puts one file in place.
   - `library.js` folders, queries, tags, renames; `thumbs.js` thumbnails in one SQLite file; `naming.js` names, shared with the window's live preview.
-- `src/main/`: window, menus, the `lg://` protocol, card detection, `smoke.js`.
+- `src/main/`: window, menus, the `lg://` protocol, card detection, `smoke.js`. `thumb-helper.js` asks Windows for thumbnails from a second process, because those calls block.
 - `src/renderer/`: React. `layout.js` places the whole library; `Grid.jsx` draws only what is visible.
 
 ## Rules

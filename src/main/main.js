@@ -1,9 +1,10 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, protocol, utilityProcess, MessageChannelMain, Menu, Notification, powerSaveBlocker, nativeImage, nativeTheme, session } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, shell, protocol, utilityProcess, MessageChannelMain, Menu, Notification, powerSaveBlocker, nativeTheme, session } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { watchCards } from './cards.js';
+import { ThumbHelper, systemThumb } from './thumb-helper.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.join(here, '..', '..');
 const argv = process.argv.slice(app.isPackaged ? 1 : 2), flag = (n) => { const i = argv.indexOf(n); return i < 0 ? null : argv[i + 1] || ''; };
@@ -28,6 +29,9 @@ let win, engine, engineUp, quitting = false, blocker = null, importing = false;
 const calls = new Map(); let callId = 0;
 export const call = (method, ...args) => engineUp.then(() => new Promise((ok, no) => { const id = ++callId; calls.set(id, { ok, no }); engine.postMessage({ id, method, args }); }));
 
+// macOS makes thumbnails in the background by itself; Windows needs the helper.
+const helper = process.platform === 'win32' ? new ThumbHelper(path.join(DATA, 'helper')) : null;
+const systemThumbs = (file, edge) => helper ? helper.get(file, edge) : Promise.race([systemThumb(file, edge), new Promise((ok) => setTimeout(ok, 15000, null))]);
 function startEngine() {
   const osThumbs = process.platform !== 'linux';
   engine = utilityProcess.fork(path.join(root, 'src/engine/index.js'), [], { serviceName: 'LocalGallery engine', env: { ...process.env, LG_DATA_DIR: DATA, LG_OS_THUMBS: osThumbs ? '1' : '0', UV_THREADPOOL_SIZE: '12', NODE_NO_WARNINGS: '1' }, stdio: 'inherit' });
@@ -35,8 +39,7 @@ function startEngine() {
     engine.on('message', async (m) => {
       if (m.ready) ok();
       else if (m.osThumb) {
-        let data = null;
-        try { const im = await Promise.race([nativeImage.createThumbnailFromPath(m.file, { width: m.edge, height: m.edge }), new Promise((_, no) => setTimeout(no, 15000, new Error('too slow')))]); if (!im.isEmpty()) data = im.toJPEG(m.edge > 1000 ? 88 : 78); } catch {}
+        const data = await systemThumbs(m.file, m.edge);
         engine.postMessage({ osThumbDone: m.osThumb, data });
       } else if (m.event) onEngineEvent(m.event, m.data);
       else if (m.id) { const c = calls.get(m.id); calls.delete(m.id); m.error ? c?.no(Object.assign(new Error(m.error.message), m.error)) : c?.ok(m.result); }
@@ -131,7 +134,7 @@ app.on('second-instance', (_, __, ___, data) => { if (win) { if (win.isMinimized
 app.on('window-all-closed', () => app.quit());
 app.on('activate', () => { if (!win && app.isReady()) createWindow(); });
 app.on('before-quit', (e) => {
-  if (quitting) return; e.preventDefault(); quitting = true; cards.stop?.();
+  if (quitting) return; e.preventDefault(); quitting = true; cards.stop?.(); helper?.close();
   const end = () => { clearTimeout(t); app.exit(process.exitCode || 0); }, t = setTimeout(end, 8000);
   engine?.on('message', (m) => { if (m.closed) end(); }); engine?.on('exit', end); engine?.postMessage({ quit: true });
 });
@@ -150,5 +153,5 @@ app.whenReady().then(async () => {
   protocol.handle('lg', serve); fs.mkdirSync(DATA, { recursive: true });
   startEngine(); menu(); createWindow();
   cards = watchCards((list) => win?.webContents.send('cards', list));
-  if (smokeOut) (await import('./smoke.js')).smoke({ win, call, out: smokeOut, shots: flag('--shots'), extra: flag('--extra'), data: DATA });
+  if (smokeOut) (await import('./smoke.js')).smoke({ win, call, out: smokeOut, shots: flag('--shots'), extra: flag('--extra'), data: DATA, systemThumbs });
 });

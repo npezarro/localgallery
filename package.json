@@ -11,7 +11,7 @@
     "url": "https://github.com/npezarro/localgallery.git"
   },
   "type": "module",
-  "main": "src/main/main.js",
+  "main": "src/main/start.js",
   "engines": {
     "node": ">=22.13"
   },
