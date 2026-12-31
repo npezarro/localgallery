@@ -1,0 +1,13 @@
+export const num = (n) => Number(n || 0).toLocaleString();
+export const plural = (n, one, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
+export const size = (n) => { const u = ['bytes', 'KB', 'MB', 'GB', 'TB']; let i = 0; n = n || 0; while (n >= 1000 && i < 4) { n /= 1000; i++; } return `${n >= 100 || !i ? Math.round(n) : n.toFixed(1)} ${u[i]}`; };
+export const secs = (s) => { if (s == null) return ''; s = Math.round(s); return s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`; };
+export const clock = (s) => { s = Math.round(s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const U = { timeZone: 'UTC' };
+export const day = (d) => new Date(Date.UTC(Math.floor(d / 10000), (Math.floor(d / 100) % 100) - 1, d % 100));
+export const weekday = (d) => d.toLocaleDateString(undefined, { ...U, weekday: 'long' });
+export const month = (d) => d.toLocaleDateString(undefined, { ...U, month: 'long', year: 'numeric' });
+export const long = (ms) => new Date(ms).toLocaleString(undefined, { ...U, dateStyle: 'long', timeStyle: 'short' });
+export const time = (ms) => new Date(ms).toLocaleTimeString(undefined, { ...U, timeStyle: 'short' });
+export const short = (ms) => new Date(ms).toLocaleDateString(undefined, { ...U, day: 'numeric', month: 'short', year: 'numeric' });
+export const shutter = (s) => (!s ? '' : s >= 0.4 ? `${+s.toFixed(1)} s` : `1/${Math.round(1 / s)} s`);

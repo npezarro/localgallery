@@ -1,0 +1,101 @@
+name: build
+# Tests, then builds and drives the packaged app on real Windows and macOS machines.
+on:
+  push: { branches: [main], tags: ["v*"] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: "${{ !startsWith(github.ref, 'refs/tags/') }}" }
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: "false"
+  SAMPLES: https://raw.githubusercontent.com/drewnoakes/metadata-extractor-images/HEAD
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, os: windows-latest }
+          - { name: macos-arm64, os: macos-15 }
+          - { name: macos-intel, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - name: Tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      - name: Unit tests
+        run: npm test
+      - name: Build
+        run: npm run dist
+      - name: Real camera files for the test
+        shell: bash
+        run: |
+          mkdir -p extra results && cd extra
+          for f in "heic/IMG_2927.HEIC" "cr3/Canon%20EOS%20R3.cr3" "mp4/with-gps.mp4" "mov/with-gps.mov"; do curl -sfLO --retry 3 "$SAMPLES/$f" & done; wait; ls -la
+
+      - name: Portable zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse release/win-unpacked pkg/LocalGallery; New-Item -ItemType Directory pkg/LocalGallery/data | Out-Null
+          "Your library, thumbnails and settings are kept here, so the whole program stays in one folder." | Set-Content pkg/LocalGallery/data/README.txt
+          Compress-Archive pkg/LocalGallery release/LocalGallery-windows-x64.zip
+      - name: Test the portable zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Expand-Archive release/LocalGallery-windows-x64.zip unzipped; $exe = (Resolve-Path unzipped/LocalGallery/LocalGallery.exe).Path
+          $p = Start-Process $exe "--smoke-ui","$PWD\results\zip.json","--shots","$PWD\results\shots","--extra","$PWD\extra" -PassThru; if (-not $p.WaitForExit(200000)) { $p.Kill(); throw "still running" }
+          Get-Content results/zip.json; $r = Get-Content results/zip.json | ConvertFrom-Json; if (-not $r.ok) { exit 1 }
+          if ($r.data_dir -ne (Join-Path (Split-Path $exe) "data")) { throw "not portable: $($r.data_dir)" }
+      - name: Test the installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process release\LocalGallery-Setup-x64.exe "/S" -Wait
+          $exe = (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter LocalGallery.exe | Select-Object -First 1).FullName; if (-not $exe) { throw "not installed" }; $exe
+          $p = Start-Process $exe "--smoke-ui","$PWD\results\installed.json" -PassThru; if (-not $p.WaitForExit(200000)) { $p.Kill(); throw "still running" }
+          Get-Content results/installed.json; $r = Get-Content results/installed.json | ConvertFrom-Json; if (-not $r.ok) { exit 1 }
+          if ($r.data_dir -notlike "$env:APPDATA\*") { throw "data in $($r.data_dir)" }
+          $un = Get-ChildItem (Split-Path $exe) -Filter "Uninstall*.exe" | Select-Object -First 1; Start-Process $un.FullName "/S" -Wait; for ($i=0; $i -lt 40 -and (Test-Path $exe); $i++) { Start-Sleep -Milliseconds 500 }; if (Test-Path $exe) { throw "still installed" }
+          if (-not (Test-Path (Join-Path $r.data_dir "library.db"))) { throw "uninstalling deleted the library" }; "install, run, uninstall OK; library kept"
+      - name: Test the disk image (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach release/LocalGallery-macos-*.dmg -mountpoint /tmp/dmg -nobrowse -quiet; cp -R /tmp/dmg/LocalGallery.app /tmp/; hdiutil detach /tmp/dmg -quiet
+          codesign --verify --deep --strict --verbose=2 /tmp/LocalGallery.app; lipo -archs /tmp/LocalGallery.app/Contents/MacOS/LocalGallery
+          /tmp/LocalGallery.app/Contents/MacOS/LocalGallery --smoke-ui "$PWD/results/dmg.json" --shots "$PWD/results/shots" --extra "$PWD/extra" || true
+          cat results/dmg.json; node -e 'const r=require("./results/dmg.json");if(!r.ok||!r.data_dir.includes("Application Support"))process.exit(1)'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "results-${{ matrix.name }}", path: results }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: "app-${{ matrix.name }}"
+          compression-level: 0
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.zip
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: app-*, path: out, merge-multiple: true }
+      - name: Every download is there
+        run: |
+          cd out && ls -la && for f in LocalGallery-Setup-x64.exe LocalGallery-windows-x64.zip LocalGallery-macos-arm64.dmg LocalGallery-macos-arm64.zip LocalGallery-macos-x64.dmg LocalGallery-macos-x64.zip; do test -s "$f"; done
+          sha256sum LocalGallery-* > SHA256SUMS.txt
+      - run: gh release create "$GITHUB_REF_NAME" out/LocalGallery-* out/SHA256SUMS.txt --title "LocalGallery ${GITHUB_REF_NAME#v}" --generate-notes
+        env: { GH_TOKEN: "${{ github.token }}" }

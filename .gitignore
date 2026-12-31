@@ -1,0 +1,12 @@
+node_modules/
+dist/
+release/
+*.log
+.env*
+*.pem
+*.key
+*.p12
+*.pfx
+context.md
+progress.md
+.claude/

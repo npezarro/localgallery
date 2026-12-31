@@ -1,0 +1,26 @@
+appId: io.github.npezarro.localgallery
+productName: LocalGallery
+copyright: MIT License
+directories: { output: release }
+asar: false          # worker threads and the image library load files straight from disk
+npmRebuild: false    # every native part ships prebuilt
+files: [dist/**, src/main/**, src/engine/**, assets/icon.png, package.json, LICENSE, THIRD_PARTY.md, "!**/*.map"]
+electronLanguages: [en, en-US]
+win: { icon: assets/icon.ico, target: [{ target: nsis, arch: x64 }] }
+nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, deleteAppDataOnUninstall: false, artifactName: "LocalGallery-Setup-${arch}.${ext}" }
+mac:
+  icon: assets/icon.png
+  category: public.app-category.photography
+  target: [dmg, zip]
+  artifactName: LocalGallery-macos-${arch}.${ext}
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  extendInfo:
+    NSRemovableVolumesUsageDescription: LocalGallery reads photos from your memory cards and drives.
+    NSNetworkVolumesUsageDescription: LocalGallery reads and stores photos on the network drives you choose.
+    NSDesktopFolderUsageDescription: LocalGallery reads the photo folders you choose.
+    NSDocumentsFolderUsageDescription: LocalGallery reads the photo folders you choose.
+    NSDownloadsFolderUsageDescription: LocalGallery reads the photo folders you choose.
+    CFBundleDocumentTypes: [{ CFBundleTypeName: Folder, CFBundleTypeRole: Viewer, LSHandlerRank: None, LSItemContentTypes: [public.folder] }]
+linux: { target: [{ target: tar.gz }], artifactName: "LocalGallery-linux-${arch}.${ext}", category: Graphics }
