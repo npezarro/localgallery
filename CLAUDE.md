@@ -6,6 +6,7 @@ name you give each day, and browses the result. Modelled on Windows Photo Galler
 ## Commands
 - `npm test`: engine tests in plain Node (no Electron). `npm start`: build the window and run the app.
 - `npm run bench -- [pairs] [KB per file] [library size]`: engine speed on made-up photos.
+  - `BENCH_DIR` sets where the made-up photos are written (default: the system temp folder), so point it at the disk you want to measure. `BENCH_WORKERS` fixes the number of copies at once and turns off auto-tuning.
 - Whole app, driven like a person would: `npx vite build && LOCALGALLERY_DATA_DIR=$(mktemp -d) npx electron . --smoke-ui out.json --shots shots [--extra folder-of-real-files]`. On a headless Linux box start an Xvnc display first and add `--no-sandbox`.
 - Release: set the version in `package.json`, commit, tag `v<version>`, push the tag. CI builds, installs and drives every package before anything is published.
 
